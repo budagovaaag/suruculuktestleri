@@ -1,1 +1,861 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sürücülük İmtahanı</title>
 
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:#f2f5f8;
+  font-family:Arial,sans-serif;
+  color:#182536;
+}
+header{
+  background:#123451;
+  color:white;
+  padding:18px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+}
+main{max-width:1000px;margin:25px auto;padding:15px}
+.card{
+  background:white;
+  padding:24px;
+  border-radius:16px;
+  margin-bottom:18px;
+  box-shadow:0 4px 20px #0000000b;
+}
+.login{max-width:420px;margin:65px auto}
+h1,h2,h3{margin-top:0}
+input,button{
+  font-size:16px;
+  padding:13px;
+  border-radius:9px;
+}
+input{
+  width:100%;
+  border:1px solid #cbd5df;
+  margin:8px 0 15px;
+}
+button{
+  background:#175b91;
+  color:white;
+  border:0;
+  cursor:pointer;
+}
+button:disabled{
+  opacity:.5;
+  cursor:default;
+}
+.secondary{background:#e7edf3;color:#123451}
+.green{background:#16834c;color:white}
+.red{background:#c03939;color:white}
+.grid{
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  gap:12px;
+}
+.ticket{
+  background:white;
+  color:#123451;
+  border:2px solid #dce5ec;
+  border-radius:14px;
+  min-height:115px;
+  padding:15px;
+  text-align:left;
+}
+.ticket.done{
+  background:#e2f6e8;
+  border-color:#42a46b;
+}
+.ticket.started{
+  background:#fff3d6;
+  border-color:#dfae45;
+}
+.ticket.pending{
+  background:#e8ebef;
+  opacity:.65;
+}
+.progress{
+  height:10px;
+  background:#dae4e9;
+  border-radius:20px;
+  overflow:hidden;
+  margin:10px 0;
+}
+.progress div{
+  height:100%;
+  background:#16834c;
+}
+.numbers{
+  display:flex;
+  gap:6px;
+  flex-wrap:wrap;
+  margin-bottom:20px;
+}
+.numbers button{
+  min-width:40px;
+  background:#e3eaf1;
+  color:#182536;
+}
+.numbers .active{outline:3px solid #123451}
+.numbers .correct{background:#16834c;color:white}
+.numbers .wrong{background:#c03939;color:white}
+.option{
+  width:100%;
+  display:block;
+  text-align:left;
+  background:white;
+  border:2px solid #dce5ec;
+  color:#182536;
+  margin:10px 0;
+}
+.option.selected{
+  border-color:#175b91;
+  background:#e6f0fa;
+}
+.option.correct{
+  border-color:#16834c;
+  background:#d9f4e1;
+}
+.option.wrong{
+  border-color:#c03939;
+  background:#ffe2e2;
+}
+.option:disabled{opacity:1}
+.timer{
+  color:#c03939;
+  font-size:26px;
+  font-weight:bold;
+}
+.question-image{
+  width:auto;
+  max-width:100%;
+  max-height:450px;
+  display:block;
+  margin:15px auto;
+  object-fit:contain;
+}
+.row{
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+}
+.success{
+  background:#def5e7;
+  color:#12683a;
+  padding:15px;
+  border-radius:12px;
+}
+.error{
+  background:#ffe4e4;
+  color:#a52828;
+  padding:15px;
+  border-radius:12px;
+}
+.result{
+  text-align:center;
+  padding:35px;
+}
+.result-score{
+  font-size:65px;
+  font-weight:bold;
+  margin:20px 0;
+}
+.table-wrap{overflow-x:auto}
+table{
+  width:100%;
+  border-collapse:collapse;
+  font-size:14px;
+}
+td,th{
+  text-align:left;
+  padding:12px 8px;
+  border-bottom:1px solid #dce5ec;
+}
+small{color:#64748b}
+@media(max-width:600px){
+  .grid{grid-template-columns:repeat(2,1fr)}
+  .card{padding:17px}
+  header{padding:14px}
+  .numbers button{min-width:33px;padding:10px}
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <strong>SÜRÜCÜLÜK İMTAHANI</strong>
+  <div id="header-buttons"></div>
+</header>
+
+<main>
+  <div id="message"></div>
+  <div id="app"></div>
+</main>
+
+<script>
+
+// ÖZ SUPABASE MƏLUMATLARINI BURAYA YAZ
+
+const SUPABASE_URL = "https://yscsgsmizvgdtlhiwjde.supabase.co";
+const SUPABASE_KEY = "sb_publishable_UQb27HQzZlWBs4MAQf6y3w_1o1KfddS";
+
+// Aşağıdakı hissəni dəyişməyə ehtiyac yoxdur.
+
+const app = document.getElementById("app");
+const message = document.getElementById("message");
+
+let session = null;
+let dashboard = null;
+let attempt = null;
+let current = 0;
+let selected = null;
+let busy = false;
+let page = "login";
+
+try {
+  session = JSON.parse(
+    sessionStorage.getItem("exam_session") || "null"
+  );
+} catch {}
+
+function esc(value) {
+  return String(value ?? "").replace(
+    /[&<>"']/g,
+    ch => ({
+      "&":"&amp;",
+      "<":"&lt;",
+      ">":"&gt;",
+      '"':"&quot;",
+      "'":"&#39;"
+    })[ch]
+  );
+}
+
+function notify(text, success=false) {
+  message.innerHTML = text
+    ? `<div class="${success?'success':'error'}">${esc(text)}</div>`
+    : "";
+}
+
+async function rpc(name, data={}) {
+  const headers = {
+    "Content-Type":"application/json",
+    "apikey":SUPABASE_KEY
+  };
+
+  if (SUPABASE_KEY.startsWith("eyJ")) {
+    headers.Authorization = "Bearer " + SUPABASE_KEY;
+  }
+
+  const response = await fetch(
+    SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/" + name,
+    {
+      method:"POST",
+      headers,
+      body:JSON.stringify(data)
+    }
+  );
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.message || "Bağlantı xətası");
+  }
+
+  return result;
+}
+
+function call(name, data={}) {
+  return rpc(name, {
+    p_token:session.token,
+    ...data
+  });
+}
+
+async function run(fn) {
+  if (busy) return;
+  busy = true;
+  notify("");
+
+  try {
+    await fn();
+  } catch (e) {
+    notify(e.message);
+
+    if (e.message.includes("Yenidən daxil olun")) {
+      clearSession();
+      showLogin();
+    }
+  } finally {
+    busy = false;
+  }
+}
+
+function clearSession() {
+  session = null;
+  sessionStorage.removeItem("exam_session");
+}
+
+function updateHeader() {
+  document.getElementById("header-buttons").innerHTML =
+    session
+      ? `<button onclick="logout()" class="secondary">Çıxış</button>`
+      : "";
+}
+
+function showLogin() {
+  page = "login";
+  updateHeader();
+
+  app.innerHTML = `
+    <div class="card login">
+      <h2>İmtahana giriş</h2>
+      <p>Fərdi giriş kodunuzu daxil edin.</p>
+
+      <form onsubmit="login(event)">
+        <label>Giriş kodu</label>
+        <input id="login-code" type="password"
+          placeholder="Giriş kodunuz" required>
+
+        <button style="width:100%">Daxil ol</button>
+      </form>
+    </div>
+  `;
+}
+
+function login(event) {
+  event.preventDefault();
+
+  run(async () => {
+    const code = document.getElementById("login-code").value;
+
+    session = await rpc("quiz_login", {p_code:code});
+
+    sessionStorage.setItem(
+      "exam_session", JSON.stringify(session)
+    );
+
+    await loadDashboard();
+  });
+}
+
+function logout() {
+  run(async () => {
+    try {
+      await call("quiz_logout");
+    } finally {
+      clearSession();
+      showLogin();
+    }
+  });
+}
+
+async function loadDashboard() {
+  dashboard = await call("quiz_dashboard");
+  attempt = null;
+  updateHeader();
+
+  if (dashboard.role === "admin") {
+    showAdmin();
+  } else {
+    showTickets();
+  }
+}
+
+function showTickets() {
+  page = "tickets";
+
+  const completed =
+    dashboard.tickets.filter(t=>t.ever_done).length;
+
+  app.innerHTML = `
+    <div class="card">
+      <h2>Salam, ${esc(dashboard.name)}!</h2>
+      <p>Tamamlanmış biletlər: ${completed}/20</p>
+      <div class="progress">
+        <div style="width:${completed*5}%"></div>
+      </div>
+      <small>Hər bilet üçün 15 dəqiqə.</small>
+    </div>
+
+    <h2>İmtahan biletləri</h2>
+
+    <div class="grid">
+      ${dashboard.tickets.map(t=>`
+        <button
+          class="ticket ${!t.question_count?'pending':t.status}"
+          ${!t.question_count?'disabled':''}
+          onclick="startTicket(${t.ticket},false)">
+
+          <h3>Bilet ${t.ticket}</h3>
+
+          ${!t.question_count
+            ? "Hazırlanır"
+            : t.status==="done"
+              ? "✓ Tamamlanıb · "+t.score+"/"+t.question_count
+              : t.status==="started"
+                ? "Davam et"
+                : t.question_count+" sual"}
+        </button>
+      `).join("")}
+    </div>
+  `;
+}
+
+function startTicket(ticket,restart=false) {
+  run(async () => {
+    attempt = await call("quiz_begin", {
+      p_ticket:ticket,
+      p_restart:restart
+    });
+
+    selected = null;
+    current = attempt.questions.findIndex(q=>q.choice===null);
+
+    if (current < 0) current = 0;
+
+    if (attempt.finished) {
+      showResult();
+    } else {
+      showQuestion();
+    }
+  });
+}
+
+function showQuestion() {
+  page = "question";
+
+  const q = attempt.questions[current];
+  const answered = q.choice !== null;
+  const locked = answered || attempt.finished;
+
+  const image = q.image_url &&
+    /^images\/[a-zA-Z0-9_.-]+$/.test(q.image_url)
+      ? `<img class="question-image"
+          src="${esc(q.image_url)}" alt="Sualın şəkli">`
+      : "";
+
+  const all = attempt.questions.length;
+
+  app.innerHTML = `
+    <div class="card">
+
+      <div class="row">
+        <button class="secondary" onclick="backToTickets()">
+          ← Biletlər
+        </button>
+
+        <strong>Bilet ${attempt.ticket}</strong>
+        <div id="timer" class="timer">15:00</div>
+      </div>
+
+      <p>Sual ${current+1}/${all}</p>
+
+      <div class="numbers">
+        ${attempt.questions.map((item,i)=>`
+          <button onclick="goToQuestion(${i})"
+            class="${i===current?'active':''}
+            ${item.choice===null?'':item.is_correct?'correct':'wrong'}">
+            ${i+1}
+          </button>
+        `).join("")}
+      </div>
+
+      <h2>${esc(q.prompt)}</h2>
+
+      ${image}
+
+      ${q.options.map((o,i)=>`
+        <button
+          class="option
+          ${answered && i===q.correct?'correct':''}
+          ${answered && i===q.choice && !q.is_correct?'wrong':''}
+          ${!locked && selected===i?'selected':''}"
+          onclick="selectOption(${i})"
+          ${locked?'disabled':''}>
+          ${i+1}. ${esc(o)}
+        </button>
+      `).join("")}
+
+      ${answered
+        ? `<p class="${q.is_correct?'success':'error'}">
+            ${q.is_correct
+              ?'Düzgün cavab!'
+              :'Səhv cavab! Düzgün variant: '+(q.correct+1)}
+           </p>`
+        : !attempt.finished
+          ? `<button class="green"
+              onclick="confirmAnswer()"
+              ${selected===null?'disabled':''}>
+              Təsdiqlə
+             </button>`
+          : "<p>Cavablandırılmayıb.</p>"}
+
+      <div class="row" style="margin-top:20px">
+        <button class="secondary"
+          onclick="goToQuestion(${current-1})"
+          ${current===0?'disabled':''}>
+          Əvvəlki
+        </button>
+
+        ${attempt.finished
+          ? `<button class="green" onclick="showResult()">
+               Nəticəni göstər
+             </button>`
+          : `<button onclick="goToQuestion(${current+1})"
+               ${current===all-1?'disabled':''}>
+               Növbəti
+             </button>`}
+      </div>
+
+    </div>
+  `;
+
+  updateTimer();
+}
+
+function selectOption(i) {
+  if (busy || attempt.finished ||
+      attempt.questions[current].choice!==null) return;
+
+  selected = i;
+  showQuestion();
+}
+
+function goToQuestion(i) {
+  if (busy || i<0 || i>=attempt.questions.length) return;
+
+  current = i;
+  selected = null;
+  showQuestion();
+}
+
+function confirmAnswer() {
+  if (selected===null || attempt.finished) return;
+
+  run(async () => {
+    const q = attempt.questions[current];
+
+    attempt = await call("quiz_answer", {
+      p_attempt:attempt.id,
+      p_position:q.position,
+      p_choice:selected
+    });
+
+    selected = null;
+    showQuestion();
+  });
+}
+
+let lastExpiryCheck = 0;
+
+function updateTimer() {
+  if (page!=="question" || !attempt) return;
+
+  const timer = document.getElementById("timer");
+  if (!timer) return;
+
+  if (attempt.finished) {
+    timer.textContent = "Bitdi";
+    return;
+  }
+
+  const seconds = Math.max(
+    0,
+    Math.ceil((new Date(attempt.deadline)-Date.now())/1000)
+  );
+
+  timer.textContent =
+    String(Math.floor(seconds/60)).padStart(2,"0") + ":" +
+    String(seconds%60).padStart(2,"0");
+
+  if (seconds===0 && !busy &&
+      Date.now()-lastExpiryCheck>5000) {
+
+    lastExpiryCheck = Date.now();
+
+    run(async () => {
+      attempt = await call("quiz_finish", {
+        p_attempt:attempt.id
+      });
+
+      if (attempt.finished) showResult();
+    });
+  }
+}
+
+setInterval(updateTimer,1000);
+
+function showResult() {
+  page = "result";
+
+  const pass = attempt.score>=9;
+
+  app.innerHTML = `
+    <div class="card result">
+
+      <h1>${pass?'✓ Təbriklər!':'İmtahan nəticəsi'}</h1>
+
+      <div class="result-score"
+           style="color:${pass?'#16834c':'#c03939'}">
+        ${attempt.score}/${attempt.questions.length}
+      </div>
+
+      <h2>${esc(session.name)}</h2>
+
+      <p class="${pass?'success':'error'}">
+        ${pass
+          ? "Təbriklər, siz nəzəri imtahandan keçdiniz!"
+          : "Siz nəzəri imtahandan kəsildiniz. Daha yaxşı oxuyub yenidən cəhd edin."}
+      </p>
+
+      <div class="row">
+        <button class="secondary" onclick="goToQuestion(0)">
+          Cavablara bax
+        </button>
+
+        <button onclick="startTicket(${attempt.ticket},true)">
+          Yenidən işlə
+        </button>
+
+        <button class="green" onclick="backToTickets()">
+          Biletlərə qayıt
+        </button>
+      </div>
+
+    </div>
+  `;
+}
+
+function backToTickets() {
+  run(loadDashboard);
+}
+
+function dateText(value) {
+  return value ? new Date(value).toLocaleString("az-AZ") : "—";
+}
+
+function showAdmin() {
+  page = "admin";
+
+  const users = dashboard.students;
+
+  app.innerHTML = `
+    <div class="card">
+      <div class="row">
+        <h2>Administrator paneli</h2>
+
+        <button class="secondary"
+          onclick="changeCode(null)">
+          Öz kodumu dəyiş
+        </button>
+      </div>
+
+      <p>Şagird sayı: <strong>${users.length}</strong></p>
+    </div>
+
+    <div class="card">
+      <h2>Yeni şagird</h2>
+
+      <form onsubmit="createStudent(event)">
+        <label>Ad və soyad</label>
+        <input id="student-name"
+          placeholder="Roya Məmmədova" required>
+
+        <label>Fərdi giriş kodu</label>
+        <input id="student-code"
+          placeholder="roya22" minlength="6" required>
+
+        <button class="green">Şagird əlavə et</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <h2>Şagirdlərin nəticələri</h2>
+        <button onclick="backToTickets()">Yenilə</button>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <tr>
+            <th>Ad və soyad</th>
+            <th>Bitirilmiş bilet</th>
+            <th>Orta nəticə</th>
+            <th>Son giriş</th>
+            <th>İdarəetmə</th>
+          </tr>
+
+          ${users.map((u,i)=>`
+            <tr>
+              <td>
+                ${esc(u.name)}
+                <br>
+                <small>${u.active?'Aktiv':'Bağlı'}</small>
+              </td>
+              <td>${u.completed}/20</td>
+              <td>${u.average===null?'—':u.average+'%'}</td>
+              <td>${dateText(u.last_seen)}</td>
+              <td>
+                <button onclick="studentDetail(${i})">
+                  Nəticələr
+                </button>
+
+                <button class="secondary" onclick="changeCode(${i})">
+                  Kodu dəyiş
+                </button>
+
+                <button class="${u.active?'red':'green'}"
+                  onclick="toggleStudent(${i})">
+                  ${u.active?'Bağla':'Aktiv et'}
+                </button>
+              </td>
+            </tr>
+          `).join("")}
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function createStudent(event) {
+  event.preventDefault();
+
+  run(async () => {
+    const name = document.getElementById("student-name").value;
+    const code = document.getElementById("student-code").value;
+
+    await call("quiz_admin_create", {
+      p_name:name,
+      p_code:code
+    });
+
+    await loadDashboard();
+    notify("Şagird uğurla əlavə edildi.",true);
+  });
+}
+
+function changeCode(i) {
+  const own = i===null;
+
+  const code = prompt(
+    own
+      ? "Yeni administrator kodu (minimum 16 simvol):"
+      : "Şagird üçün yeni giriş kodu:"
+  );
+
+  if (!code) return;
+
+  run(async () => {
+    await call("quiz_admin_set_code", {
+      p_student:own?null:dashboard.students[i].id,
+      p_code:code
+    });
+
+    if (own) {
+      clearSession();
+      showLogin();
+      notify("Kod dəyişdirildi. Yenidən daxil olun.",true);
+    } else {
+      await loadDashboard();
+      notify("Şagirdin kodu dəyişdirildi.",true);
+    }
+  });
+}
+
+function toggleStudent(i) {
+  run(async () => {
+    await call("quiz_admin_change", {
+      p_student:dashboard.students[i].id,
+      p_action:"toggle"
+    });
+
+    await loadDashboard();
+  });
+}
+
+function studentDetail(i) {
+  run(async () => {
+    const data = await call("quiz_admin_detail", {
+      p_student:dashboard.students[i].id
+    });
+
+    page = "detail";
+
+    app.innerHTML = `
+      <div class="card">
+        <button class="secondary" onclick="backToTickets()">
+          ← Geri
+        </button>
+
+        <h2 style="margin-top:20px">${esc(data.name)}</h2>
+
+        <div class="table-wrap">
+          <table>
+            <tr>
+              <th>Bilet</th>
+              <th>Vəziyyət</th>
+              <th>Düzgün cavab</th>
+              <th>Cəhd sayı</th>
+            </tr>
+
+            ${data.tickets.map(t=>`
+              <tr>
+                <td>Bilet ${t.ticket}</td>
+                <td>${{
+                  new:"Başlanmayıb",
+                  started:"Davam edir",
+                  done:"Tamamlanıb"
+                }[t.status]}</td>
+                <td>${t.score}/${t.question_count}</td>
+                <td>${t.attempts}</td>
+              </tr>
+            `).join("")}
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>İmtahan tarixçəsi</h2>
+
+        <div class="table-wrap">
+          <table>
+            <tr>
+              <th>Bilet</th>
+              <th>Nəticə</th>
+              <th>Səhv suallar</th>
+              <th>Tarix</th>
+            </tr>
+
+            ${data.history.map(a=>`
+              <tr>
+                <td>Bilet ${a.ticket}</td>
+                <td>${a.score} düzgün</td>
+                <td>${esc(a.wrong.join(", ")||"—")}</td>
+                <td>${dateText(a.finished_at)}</td>
+              </tr>
+            `).join("")}
+          </table>
+        </div>
+      </div>
+    `;
+  });
+}
+
+showLogin();
+
+if (session) run(loadDashboard);
+
+</script>
+</body>
+</html>
