@@ -855,7 +855,126 @@ function studentDetail(i) {
 showLogin();
 
 if (session) run(loadDashboard);
+showTickets = function() {
+  page = "tickets";
 
+  const completed =
+    dashboard.tickets.filter(t=>t.ever_done).length;
+
+  app.innerHTML = `
+    <div class="card">
+      <h2>Salam, ${esc(dashboard.name)}!</h2>
+      <p>Tamamlanmış biletlər: ${completed}/20</p>
+
+      <div class="progress">
+        <div style="width:${completed*5}%"></div>
+      </div>
+    </div>
+
+    <h2>İmtahan biletləri</h2>
+
+    <div class="grid">
+      ${dashboard.tickets.map(t=>`
+        <div class="ticket ${!t.question_count?'pending':t.status}">
+
+          <h3>Bilet ${t.ticket}</h3>
+          <p>${t.question_count} sual · 15 dəqiqə</p>
+
+          ${t.status==="done"
+            ? `<p style="color:green">
+                Son nəticə: ${t.score}/${t.question_count}
+               </p>`
+            : ""}
+
+          <button
+            style="width:100%"
+            ${!t.question_count?'disabled':''}
+            onclick="startTicket(
+              ${t.ticket},
+              ${t.status==='done'}
+            )">
+
+            ${!t.question_count
+              ? "Hazırlanır"
+              : t.status==="done"
+                ? "Yenidən başla"
+                : t.status==="started"
+                  ? "Davam et"
+                  : "İmtahana başla"}
+          </button>
+
+          ${t.ever_done?`
+            <button
+              class="secondary"
+              style="width:100%;margin-top:8px"
+              onclick="showHistory(${t.ticket})">
+              Nəticələr və səhvlər
+            </button>
+          `:""}
+
+        </div>
+      `).join("")}
+    </div>
+  `;
+};
+
+function showHistory(ticket) {
+  run(async()=>{
+    const data = await call("quiz_student_history", {
+      p_ticket:ticket
+    });
+
+    page = "history";
+
+    app.innerHTML = `
+      <div class="card">
+        <button class="secondary"
+          onclick="backToTickets()">
+          ← Biletlərə qayıt
+        </button>
+
+        <h2 style="margin-top:20px">
+          Bilet ${ticket} — İmtahan tarixçəsi
+        </h2>
+
+        <p>Ümumi tamamlanmış cəhd sayı: ${data.length}</p>
+
+        ${data.map((a,i)=>`
+          <div class="card"
+            style="border:1px solid #ddd">
+
+            <h3>${data.length-i}-ci cəhd</h3>
+
+            <p>${dateText(a.finished_at)}</p>
+
+            <h2 style="color:${a.passed?'green':'red'}">
+              ${a.score}/${a.total}
+            </h2>
+
+            <p>${a.passed?'İmtahandan keçdiniz':'İmtahandan kəsildiniz'}</p>
+
+            <button onclick="reviewAttempt(${a.id})">
+              Cavablara və səhvlərə bax
+            </button>
+          </div>
+        `).join("")}
+      </div>
+    `;
+  });
+}
+
+function reviewAttempt(id) {
+  run(async()=>{
+    attempt = await call("quiz_student_review", {
+      p_attempt:id
+    });
+
+    current = 0;
+    selected = null;
+
+    showQuestion();
+  });
+}
 </script>
 </body>
 </html>
