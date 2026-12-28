@@ -1,1 +1,558 @@
 
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sürücülük — Admin</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:#f2f5f8;
+  color:#182536;
+  font:16px Arial,sans-serif;
+}
+header{
+  background:#123451;
+  color:white;
+  padding:20px;
+}
+main{
+  max-width:900px;
+  margin:auto;
+  padding:16px;
+}
+section{
+  background:white;
+  padding:20px;
+  border-radius:16px;
+  margin-bottom:16px;
+}
+label{
+  display:block;
+  margin:12px 0 5px;
+}
+input,textarea,select,button{
+  font:inherit;
+  padding:12px;
+  border-radius:9px;
+}
+input,textarea,select{
+  width:100%;
+  border:1px solid #cbd5df;
+}
+button{
+  background:#175b91;
+  color:white;
+  border:0;
+  cursor:pointer;
+  margin:8px 4px 8px 0;
+}
+button:disabled{opacity:.5}
+textarea{min-height:250px}
+.ok{color:#16834c}
+.err{color:#a52828}
+article{
+  border-bottom:1px solid #ddd;
+  padding:12px 0;
+}
+img{
+  max-width:100%;
+  max-height:220px;
+}
+a{color:#175b91}
+</style>
+</head>
+<body>
+
+<header>
+  <strong>SÜRÜCÜLÜK — ADMIN PANELİ</strong>
+</header>
+
+<main>
+  <p><a href="index.html">← Əsas sayt</a></p>
+  <p id="status" role="status"></p>
+
+  <section id="login">
+    <h2>Admin girişi</h2>
+
+    <form id="form">
+      <label for="email">E-poçt</label>
+      <input id="email" type="email"
+        required autocomplete="username">
+
+      <label for="password">Şifrə</label>
+      <input id="password" type="password"
+        required autocomplete="current-password">
+
+      <button>Daxil ol</button>
+    </form>
+  </section>
+
+  <div id="panel" hidden>
+
+    <section>
+      <button id="logout">Çıxış</button>
+
+      <h2>Yeni suallar</h2>
+
+      <label for="ticket">Bilet</label>
+      <select id="ticket"></select>
+
+      <label for="source">
+        Hazır sualları yapışdır
+      </label>
+
+      <textarea id="source"
+placeholder="Sual 1: Sualın mətni
+1. Birinci variant
+2. İkinci variant
+Düzgün cavab: 2
+Şəkil: yoxdur
+İzah:
+
+Sual 2: ..."></textarea>
+
+      <button id="preview">
+        Sualları yoxla
+      </button>
+
+      <button id="save" disabled>
+        Bazaya əlavə et
+      </button>
+
+      <div id="review"></div>
+    </section>
+
+    <section>
+      <h2>Mövcud suallar</h2>
+      <button id="refresh">Yenilə</button>
+      <div id="list"></div>
+    </section>
+
+  </div>
+</main>
+
+<script>
+'use strict';
+
+const URL_BASE =
+  'https://yscsgsmizvgdtlhiwjde.supabase.co';
+
+const KEY =
+  'sb_publishable_UQb27HQzZlWBs4MAQf6y3w_1o1KfddS';
+
+const $ = id => document.getElementById(id);
+
+let token = null;
+let rows = [];
+let draft = [];
+let busy = false;
+
+function status(s,ok=false){
+  $('status').textContent=s;
+  $('status').className=ok?'ok':'err';
+}
+
+async function request(path,body,auth=true){
+
+  const headers={
+    apikey:KEY,
+    'Content-Type':'application/json'
+  };
+
+  if(auth && token){
+    headers.Authorization='Bearer '+token;
+  }
+
+  const r=await fetch(URL_BASE+path,{
+    method:'POST',
+    headers,
+    body:JSON.stringify(body)
+  });
+
+  const data=await r.json();
+
+  if(!r.ok){
+    throw Error(
+      data.message ||
+      data.msg ||
+      data.error_description ||
+      'Bağlantı xətası'
+    );
+  }
+
+  return data;
+}
+
+const rpc=(name,body={})=>
+  request('/rest/v1/rpc/'+name,body);
+
+async function run(fn){
+  if(busy)return;
+  busy=true;
+
+  try{
+    await fn();
+  }catch(e){
+    status(e.message);
+  }finally{
+    busy=false;
+  }
+}
+
+function reset(){
+  draft=[];
+  $('save').disabled=true;
+  $('review').replaceChildren();
+}
+
+function render(target,items){
+
+  target.replaceChildren();
+
+  for(const q of items){
+
+    const a=document.createElement('article');
+    const h=document.createElement('strong');
+
+    h.textContent=
+      `Bilet ${q.ticket} · Sual ${q.position}: ${q.prompt}`;
+
+    a.append(h);
+
+    const ol=document.createElement('ol');
+
+    q.options.forEach((o,i)=>{
+
+      const li=document.createElement('li');
+
+      li.textContent=o+(i===q.correct?' ✓':'');
+
+      if(i===q.correct){
+        li.className='ok';
+      }
+
+      ol.append(li);
+    });
+
+    a.append(ol);
+
+    if(q.image_url){
+
+      const p=document.createElement('p');
+      p.textContent=q.image_url;
+      a.append(p);
+
+      if(/^images\/[a-zA-Z0-9_.-]+$/.test(q.image_url)){
+
+        const img=document.createElement('img');
+
+        img.src=q.image_url;
+        img.alt='Sualın şəkli';
+
+        img.onerror=()=>{
+          p.textContent=
+            q.image_url+' — şəkil tapılmadı';
+        };
+
+        a.append(img);
+      }
+    }
+
+    if(q.explanation){
+
+      const p=document.createElement('p');
+      p.textContent=q.explanation;
+      a.append(p);
+    }
+
+    target.append(a);
+  }
+}
+
+async function load(){
+
+  rows=await rpc('driving_admin_questions');
+
+  render($('list'),rows);
+}
+
+for(let i=1;i<=20;i++){
+  $('ticket').add(new Option('Bilet '+i,i));
+}
+
+$('form').onsubmit=e=>{
+
+  e.preventDefault();
+
+  run(async()=>{
+
+    try{
+
+      const s=await request(
+        '/auth/v1/token?grant_type=password',
+        {
+          email:$('email').value,
+          password:$('password').value
+        },
+        false
+      );
+
+      token=s.access_token;
+
+      await load();
+
+      $('login').hidden=true;
+      $('panel').hidden=false;
+
+      status('Admin girişi uğurludur.',true);
+
+    }catch(e){
+
+      token=null;
+      throw e;
+
+    }finally{
+
+      $('password').value='';
+    }
+  });
+};
+
+$('logout').onclick=()=>{
+
+  token=null;
+  rows=[];
+
+  reset();
+
+  $('list').replaceChildren();
+  $('source').value='';
+  $('panel').hidden=true;
+  $('login').hidden=false;
+
+  status('Çıxış edildi.',true);
+};
+
+$('refresh').onclick=()=>run(load);
+
+$('source').oninput=reset;
+$('ticket').onchange=reset;
+
+function parse(){
+
+  const text=$('source').value.trim();
+
+  if(!text){
+    throw Error('Sualları daxil edin.');
+  }
+
+  const blocks=text
+    .split(/(?=^\s*Sual\s+\d+\s*:)/mi)
+    .filter(s=>s.trim());
+
+  const seen=new Set();
+
+  return blocks.map(block=>{
+
+    const lines=block.trim()
+      .split(/\r?\n/)
+      .map(s=>s.trim())
+      .filter(Boolean);
+
+    const head=lines.shift()
+      .match(/^Sual\s+(\d+)\s*:\s*(.+)$/i);
+
+    if(!head){
+      throw Error(
+        'Hər sual Sual 1: formasında başlamalıdır.'
+      );
+    }
+
+    const position=Number(head[1]);
+    const ticket=Number($('ticket').value);
+
+    if(position<1 ||
+       position>10 ||
+       seen.has(position)){
+
+      throw Error(
+        'Sual nömrəsi 1–10 aralığında və təkrarsız olmalıdır.'
+      );
+    }
+
+    seen.add(position);
+
+    if(rows.some(r=>
+      r.ticket===ticket &&
+      r.position===position
+    )){
+      throw Error(
+        `Bilet ${ticket}, sual ${position} artıq mövcuddur.`
+      );
+    }
+
+    let options=[];
+    let correct=null;
+    let image_url=null;
+    let explanation=null;
+
+    const meta=new Set();
+
+    for(const line of lines){
+
+      let m;
+
+      if(m=line.match(/^(\d+)\s*[.)]\s*(.+)$/)){
+
+        if(meta.size ||
+          Number(m[1])!==options.length+1){
+
+          throw Error(
+            'Variantların sırası yanlışdır: sual '+position
+          );
+        }
+
+        options.push(m[2]);
+        continue;
+      }
+
+      if(m=line.match(/^Düzgün cavab\s*:\s*(\d+)$/i)){
+
+        if(meta.has('c')){
+          throw Error('Düzgün cavab təkrarlanıb');
+        }
+
+        meta.add('c');
+
+        correct=Number(m[1])-1;
+        continue;
+      }
+
+      if(m=line.match(/^Şəkil\s*:\s*(.*)$/i)){
+
+        if(meta.has('i')){
+          throw Error('Şəkil təkrarlanıb');
+        }
+
+        meta.add('i');
+
+        const v=m[1].trim();
+
+        if(v&&!/^(yoxdur|null)$/i.test(v)){
+
+          image_url=v.startsWith('images/')
+            ?v:'images/'+v;
+
+          if(!/^images\/[a-zA-Z0-9_.-]+$/.test(image_url)){
+            throw Error('Şəkil adı yanlışdır: '+v);
+          }
+        }
+
+        continue;
+      }
+
+      if(m=line.match(/^İzah\s*:\s*(.*)$/i)){
+
+        if(meta.has('e')){
+          throw Error('İzah təkrarlanıb');
+        }
+
+        meta.add('e');
+
+        explanation=m[1]||null;
+        continue;
+      }
+
+      throw Error('Oxunmayan sətir: '+line);
+    }
+
+    if(options.length<2 ||
+       correct===null ||
+       correct<0 ||
+       correct>=options.length ||
+       !meta.has('i')){
+
+      throw Error(
+        'Variant, düzgün cavab və ya Şəkil sətri çatışmır: sual '+position
+      );
+    }
+
+    return {
+      ticket,
+      position,
+      prompt:head[2],
+      options,
+      correct,
+      image_url,
+      explanation
+    };
+  });
+}
+
+$('preview').onclick=()=>{
+
+  reset();
+
+  try{
+
+    draft=parse();
+
+    render($('review'),draft);
+
+    $('save').disabled=false;
+
+    status(
+      draft.length+
+      ' sual yoxlanıldı. Hələ bazaya yazılmayıb.',
+      true
+    );
+
+  }catch(e){
+
+    status(e.message);
+  }
+};
+
+$('save').onclick=()=>run(async()=>{
+
+  if(!draft.length ||
+     !confirm(draft.length+
+     ' sual bazaya əlavə edilsin?')){
+
+    return;
+  }
+
+  $('save').disabled=true;
+
+  try{
+
+    const n=await rpc(
+      'driving_admin_save',
+      {p_questions:draft}
+    );
+
+    reset();
+
+    $('source').value='';
+
+    status(n+' sual əlavə edildi.',true);
+
+    await load();
+
+  }catch(e){
+
+    if(draft.length){
+      $('save').disabled=false;
+    }
+
+    throw e;
+  }
+});
+
+</script>
+</body>
+</html>
+
